@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Khách dự - Xác nhận tham dự</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#14213d;--paper:#f4f6fa;--card:#fff;--line:#d5dbe6;--accent:#0b5fff;--ok:#117a45;--bad:#b3261e;--warn:#fff4cc}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Be Vietnam Pro',system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.5}
+header{background:var(--ink);color:#fff;padding:18px 16px;text-align:center}
+header h1{margin:0;font-size:clamp(20px,4vw,28px);font-weight:700}
+header p{margin:4px 0 0;color:#c9d3ea;font-size:14px}
+main{max-width:640px;margin:0 auto;padding:20px 16px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+h2{font-size:18px;margin:0 0 12px}
+label{display:block;font-weight:500;font-size:14px;margin:12px 0 4px}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+@media(max-width:600px){.grid{grid-template-columns:1fr}}
+button{font:inherit;font-weight:500;padding:10px 16px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.msg{padding:12px 14px;border-radius:8px;margin-top:14px;font-weight:500}
+.msg.ok{background:#e0f5e9;color:var(--ok)}.msg.bad{background:#fde7e5;color:var(--bad)}.msg.info{background:var(--warn)}
+.muted{color:#5b6781;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="siteTitle">Điểm danh Hội sinh viên</h1>
+  <p>Dành cho khách dự</p>
+</header>
+<main>
+  <div class="card">
+    <h2>Xác nhận tham dự</h2>
+    <label for="act">Hoạt động</label>
+    <select id="act"><option value="">Đang tải hoạt động…</option></select>
+    <div class="grid">
+      <div><label for="name">Họ và tên</label><input id="name" autocomplete="name"></div>
+      <div><label for="phone">Số điện thoại</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel"></div>
+      <div><label for="org">Đơn vị / Cơ quan</label><input id="org" autocomplete="organization"></div>
+      <div><label for="role">Chức vụ</label><input id="role"></div>
+    </div>
+    <div style="margin-top:18px"><button id="send" type="button">Xác nhận tham dự</button></div>
+    <div id="out" role="status"></div>
+  </div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBvsAA7DErr_lcgytpfSPqai6ohE8E1z70",
+  authDomain: "ql-lch.firebaseapp.com",
+  projectId: "ql-lch",
+  storageBucket: "ql-lch.firebasestorage.app",
+  messagingSenderId: "478903908368",
+  appId: "1:478903908368:web:78f49acb848600c8303295"
+};
+const db = getFirestore(initializeApp(firebaseConfig));
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fmt = ts => ts?.toDate ? ts.toDate().toLocaleString("vi-VN") : "…";
+function setMsg(el, type, text) { el.className = "msg " + type; el.textContent = text; }
+
+onSnapshot(doc(db, "config", "site"), s => {
+  const t = s.exists() && s.data().title ? s.data().title : "Điểm danh Hội sinh viên";
+  $("#siteTitle").textContent = t; document.title = "Khách dự - " + t;
+});
+
+let acts = [];
+const sel = $("#act"), out = $("#out");
+const ms = t => (t?.toMillis ? t.toMillis() : null);
+// Khách xác nhận được khi hoạt động đang trong thời gian đăng kí hoặc đang mở điểm danh
+const available = a => {
+  const s = ms(a.regStart), e = ms(a.regEnd), n = Date.now();
+  return a.checkinOpen === true || a.regOpen === true || (s != null && e != null && n >= s && n <= e);
+};
+const renderSelect = () => {
+  const cur = sel.value;
+  const list = acts.filter(available);
+  sel.innerHTML = list.length
+    ? `<option value="">Chọn hoạt động</option>` + list.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join("")
+    : `<option value="">Hiện chưa có hoạt động nào mở xác nhận</option>`;
+  sel.value = cur;
+};
+onSnapshot(collection(db, "activities"), s => {
+  acts = s.docs.map(d => ({ id: d.id, ...d.data() }));
+  renderSelect();
+}, e => setMsg(out, "bad", "Không tải được hoạt động: " + e.message));
+setInterval(renderSelect, 30000);
+
+$("#send").onclick = async () => {
+  const data = { name: $("#name").value.trim(), phone: $("#phone").value.trim(), org: $("#org").value.trim(), role: $("#role").value.trim() };
+  const actId = sel.value;
+  if (!actId) return setMsg(out, "bad", "Hãy chọn hoạt động.");
+  if (Object.values(data).some(v => !v)) return setMsg(out, "bad", "Hãy nhập đủ họ tên, số điện thoại, đơn vị và chức vụ.");
+  const digits = data.phone.replace(/\D/g, "");
+  if (digits.length < 9) return setMsg(out, "bad", "Số điện thoại chưa hợp lệ.");
+  const a = acts.find(x => x.id === actId);
+  if (!a || !available(a)) return setMsg(out, "bad", "Hoạt động này hiện không mở xác nhận tham dự.");
+  const btn = $("#send"); btn.disabled = true;
+  setMsg(out, "info", "Đang gửi…");
+  try {
+    const id = actId + "_" + digits;
+    const ex = await getDoc(doc(db, "guests", id));
+    if (ex.exists()) {
+      setMsg(out, "ok", `${ex.data().name} đã xác nhận tham dự trước đó lúc ${fmt(ex.data().createdAt)}.`);
+    } else {
+      await setDoc(doc(db, "guests", id), { ...data, activityId: actId, activityTitle: a.title, createdAt: serverTimestamp() });
+      setMsg(out, "ok", `Cảm ơn ${data.name}, bạn đã xác nhận tham dự "${a.title}".`);
+    }
+  } catch (e) {
+    setMsg(out, "bad", "Chưa xác nhận được: " + e.message);
+  }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
